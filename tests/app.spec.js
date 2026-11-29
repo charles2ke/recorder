@@ -27,19 +27,29 @@ const mockAudio = () => {
     return { getTracks: () => [{ stop() {} }] };
   };
   window.MediaRecorder = class extends EventTarget {
-    constructor() { super(); this.state = 'inactive'; this.mimeType = 'audio/webm'; }
+    constructor() { super(); this.state = 'inactive'; this.mimeType = 'audio/webm;codecs=opus'; }
     start() { this.state = 'recording'; }
     stop() {
       this.state = 'inactive';
       const finish = () => {
         const data = new Event('dataavailable');
-        data.data = new Blob(['fake audio'], { type: 'audio/webm' });
+        data.data = new Blob(['fake audio'], { type: 'audio/webm;codecs=opus' });
         this.dispatchEvent(data);
         this.dispatchEvent(new Event('stop'));
       };
       if (window.__holdAudioStop) window.__finishAudioStop = finish;
       else setTimeout(finish, 0);
     }
+  };
+};
+
+// Fake share menu that keeps what was shared in window.__shared; set window.__shareError to make sharing fail.
+const mockShare = () => {
+  window.__shared = [];
+  navigator.canShare = (data) => Boolean(data && data.files && data.files.length);
+  navigator.share = async (data) => {
+    window.__shared.push(data);
+    if (window.__shareError) throw new DOMException('Share failed', window.__shareError);
   };
 };
 
@@ -355,6 +365,44 @@ test('saves audio clips that survive a reload and can be deleted', async ({ page
   await expect(page.locator('#toggle')).toHaveText('Stop recording');
   await page.click('#toggle');
   await expect(clips).toHaveCount(1);
+});
+
+test('sends audio clips with the share menu', async ({ page }) => {
+  await page.addInitScript(mockSpeech);
+  await page.addInitScript(mockAudio);
+  await page.addInitScript(mockShare);
+  await page.goto('/');
+  const send = page.getByRole('button', { name: 'Send audio 1' });
+
+  await page.check('#save-audio');
+  await record(page, 'voice message');
+  await expect(send).toBeVisible();
+  await page.screenshot({ path: 'test-results/screenshots/send-audio.png', fullPage: true });
+  await send.click();
+  // Only the audio is shared, as a type Chrome allows: it rejects the codecs its recorder reports.
+  const shared = await page.evaluate(() => Promise.all(window.__shared.map(async (data) => ({
+    fields: Object.keys(data),
+    files: await Promise.all(data.files.map(async (file) => ({ name: file.name, type: file.type, text: await file.text() }))),
+  }))));
+  expect(shared).toEqual([{
+    fields: ['files'],
+    files: [{ name: expect.stringMatching(/^recording-.+\.webm$/), type: 'audio/webm', text: 'fake audio' }],
+  }]);
+
+  // Closing the share menu is not an error, but a failed share is reported.
+  await page.evaluate(() => { window.__shareError = 'AbortError'; });
+  await send.click();
+  await expect.poll(() => page.evaluate(() => window.__shared.length)).toBe(2);
+  await expect(page.locator('#toast')).toBeHidden();
+  await page.evaluate(() => { window.__shareError = 'NotAllowedError'; });
+  await send.click();
+  await expect(page.locator('#toast-message')).toHaveText('Audio couldn’t be sent. Download it and attach it to a message instead.');
+
+  // Browsers that can't share the file only offer the download.
+  await page.addInitScript(() => { navigator.canShare = () => false; });
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Download audio 1' })).toHaveAttribute('href', /^blob:/);
+  await expect(send).toBeHidden();
 });
 
 test.describe('in a French browser', () => {
