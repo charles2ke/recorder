@@ -46,7 +46,7 @@ const mockAudio = () => {
 // Fake share menu that keeps what was shared in window.__shared; set window.__shareError to make sharing fail.
 const mockShare = () => {
   window.__shared = [];
-  navigator.canShare = (data) => Boolean(data && data.files && data.files.length);
+  navigator.canShare = (data) => !sessionStorage.getItem('mockShareUnsupported') && Boolean(data && data.files && data.files.length);
   navigator.share = async (data) => {
     window.__shared.push(data);
     if (window.__shareError) throw new DOMException('Share failed', window.__shareError);
@@ -399,7 +399,7 @@ test('sends audio clips with the share menu', async ({ page }) => {
   await expect(page.locator('#toast-message')).toHaveText('Audio couldn’t be sent. Download it and attach it to a message instead.');
 
   // Browsers that can't share the file only offer the download.
-  await page.addInitScript(() => { navigator.canShare = () => false; });
+  await page.evaluate(() => sessionStorage.setItem('mockShareUnsupported', 'true'));
   await page.reload();
   await expect(page.getByRole('link', { name: 'Download audio 1' })).toHaveAttribute('href', /^blob:/);
   await expect(send).toBeHidden();
