@@ -5,6 +5,7 @@
   const store = window.RecorderStorage;
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const canRecordAudio = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  const hasWebShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   // Deleted audio is kept at least this long, even if another tab starts and removes unused audio meanwhile.
   // It is far longer than the undo message, which stays open while hovered or focused.
@@ -274,6 +275,18 @@
     return '.webm';
   }
 
+  // Chrome only shares files whose type exactly matches one it allows, so codecs are left out and MP4 audio is audio/x-m4a.
+  const SHARE_TYPES = { '.ogg': 'audio/ogg', '.m4a': 'audio/x-m4a', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.webm': 'audio/webm' };
+
+  // Opens the device's share menu, so the clip can be sent with WhatsApp, Telegram, Messages, email and so on.
+  function sendFile(file) {
+    navigator.share({ files: [file] }).catch(function (error) {
+      // AbortError: the share menu was closed. InvalidStateError: the share menu is already open.
+      if (error && (error.name === 'AbortError' || error.name === 'InvalidStateError')) return;
+      showToast('Audio couldn’t be sent. Download it and attach it to a message instead.');
+    });
+  }
+
   function loadClip(id) {
     if (sessionBlobs.has(id)) return Promise.resolve(sessionBlobs.get(id));
     return store.getClip(id).catch(function () { return null; });
@@ -304,6 +317,11 @@
     audio.controls = true;
     audio.preload = 'metadata';
     audio.setAttribute('aria-label', name);
+    const send = document.createElement('button');
+    send.type = 'button';
+    send.textContent = 'Send';
+    send.hidden = true;
+    send.setAttribute('aria-label', 'Send ' + name.toLowerCase());
     const link = document.createElement('a');
     link.className = 'button';
     link.textContent = 'Download';
@@ -313,22 +331,31 @@
     remove.textContent = 'Delete';
     remove.setAttribute('aria-label', 'Delete ' + name.toLowerCase());
     remove.addEventListener('click', function () { deleteClip(note.id, clip.id); });
-    item.append(label, audio, link, remove);
+    item.append(label, audio, send, link, remove);
 
     loadClip(clip.id).then(function (blob) {
       if (!item.isConnected) return;
       if (!blob) {
         label.textContent += ' (audio unavailable)';
         audio.remove();
+        send.remove();
         link.remove();
         return;
       }
       const url = URL.createObjectURL(blob);
+      const extension = audioExtension(blob.type || clip.mimeType);
+      const filename = 'recording-' + fileStamp(clip.createdAt) + extension;
       clipUrls.push(url);
       fixUnknownDuration(audio);
       audio.src = url;
       link.href = url;
-      link.download = 'recording-' + fileStamp(clip.createdAt) + audioExtension(blob.type || clip.mimeType);
+      link.download = filename;
+      // The file is prepared in advance because browsers only open the share menu straight after a click.
+      const file = new File([blob], filename, { type: SHARE_TYPES[extension] });
+      if (hasWebShare && navigator.canShare({ files: [file] })) {
+        send.hidden = false;
+        send.addEventListener('click', function () { sendFile(file); });
+      }
     });
     return item;
   }

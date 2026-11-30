@@ -14,10 +14,14 @@ Speak into your microphone and watch your words get transcribed live in the brow
   Create, rename, switch between and delete notes, and export them all as Markdown
 - Optional audio: tick **Save audio** to keep a recording of each session next to its note,
   with playback and download
+- Voice messages: press **Send** on an audio clip to open your device's share menu and send the recording
+  with apps such as WhatsApp, Telegram or email (the apps offered depend on your device). The button appears in
+  browsers that can share files, such as Chrome on Android, Windows and macOS and Safari on iPhone and Mac;
+  elsewhere, use **Download** and attach the file to a message
 - Recording timer, word count, and <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> to start or stop
 - Copy, download as `.txt`, and clear the transcript (with undo)
 
-Notes and audio never leave your device: notes are kept in `localStorage` and audio in IndexedDB.
+Notes and audio are stored only on your device: notes in `localStorage` and audio in IndexedDB.
 Clearing site data removes them, so export anything you want to keep.
 
 ## Usage
@@ -44,5 +48,5 @@ GitHub Pages must be enabled once by a repository admin before the workflow can 
 npx playwright install chromium
 npm test
 ```
-Tests mock `SpeechRecognition` (and the microphone and `MediaRecorder` for audio), so no microphone is needed.
+Tests mock `SpeechRecognition` (and the microphone, `MediaRecorder` and the share menu for audio), so no microphone is needed.
 Screenshots are written to `test-results/screenshots/`.
